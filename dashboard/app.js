@@ -4,8 +4,10 @@
 //
 // Data flow: main.ts reads the sealed snapshot, buildContext() computes the category multiples
 // (median market-cap / TVL of the traded protocols, ratios above 10 dropped, thin categories
-// shrunk toward the market median), buildBoard() scores every row, and the results land in
-// board.json and data.js. This page only renders and recomputes; it writes no multiple by hand.
+// shrunk toward the market median), buildBoard() scores every row with the five factors
+// (multiple, log growth, diminishing age, chain width, and the scale factor against the board's
+// median TVL), and the results land in board.json and data.js. This page only renders and
+// recomputes; it writes no multiple by hand.
 //
 // The page recomputes every row's implied value from the snapshot figures with the radar-2 formula
 // and says so in the detail view, so the page's code and the board's data are visibly the same
@@ -41,7 +43,8 @@
   }
 
   // The radar-2 model in one function: category multiple from the traded market, log-scaled growth,
-  // diminishing age, a small chain-width bonus. It must return the same number board.json carries.
+  // diminishing age, a small chain-width bonus, and the scale factor against the board's median
+  // TVL. It must return the same number board.json carries.
   function impliedOf(row) {
     var m = DATA.model;
     var cat = row.category || 'Uncategorized';
@@ -54,7 +57,8 @@
     var ageFactor = m.age_floor + m.age_range * Math.sqrt(Math.min(Math.max(age, 0), m.age_cap_days) / m.age_cap_days);
     var nChains = Math.max(1, (row.chains || []).length);
     var width = Math.min(m.width_max, 1 + m.width_weight * Math.log(nChains));
-    return Math.max(1, Math.round(row.tvl_usd * mult * growth * ageFactor * width));
+    var scale = Math.min(m.scale_max, Math.max(m.scale_min, Math.pow(row.tvl_usd / DATA.median_tvl, m.scale_beta)));
+    return Math.max(1, Math.round(row.tvl_usd * mult * growth * ageFactor * width * scale));
   }
   function factorsOf(row) {
     var m = DATA.model;
@@ -68,7 +72,8 @@
     var ageFactor = m.age_floor + m.age_range * Math.sqrt(Math.min(Math.max(age, 0), m.age_cap_days) / m.age_cap_days);
     var nChains = Math.max(1, (row.chains || []).length);
     var width = Math.min(m.width_max, 1 + m.width_weight * Math.log(nChains));
-    return { mult: mult, growth: growth, age: ageFactor, width: width, ageKnown: row.age_days !== null && row.age_days !== undefined };
+    var scale = Math.min(m.scale_max, Math.max(m.scale_min, Math.pow(row.tvl_usd / DATA.median_tvl, m.scale_beta)));
+    return { mult: mult, growth: growth, age: ageFactor, width: width, scale: scale, ageKnown: row.age_days !== null && row.age_days !== undefined };
   }
 
   function el(tag, attrs) {
@@ -273,8 +278,8 @@
       .slice(0, 6);
     var multText = top.map(function (c) { return c + ' ' + fmtMult(DATA.multiples[c]); }).join(' · ');
     return el('section', { class: 'model-strip' },
-      el('div', { class: 'formula', text: 'implied = TVL × category multiple × growth × age × width' }),
-      el('p', { class: 'mults', text: 'Category multiples from the traded market (median market-cap / TVL; ratios above 10 dropped, thin categories shrunk toward the market median ' + fmtMult(DATA.global_multiple) + '): ' + multText + '. Growth is log-scaled, age gives diminishing returns, and running on more chains adds a small bonus.' })
+      el('div', { class: 'formula', text: 'implied = TVL × category multiple × growth × age × width × scale' }),
+      el('p', { class: 'mults', text: 'Category multiples from the traded market (median market-cap / TVL; ratios above 10 dropped, thin categories shrunk toward the market median ' + fmtMult(DATA.global_multiple) + '): ' + multText + '. Growth is log-scaled, age gives diminishing returns, running on more chains adds a small bonus, and larger protocols are marked down against the board median TVL while smaller ones are marked up.' })
     );
   }
 
@@ -331,7 +336,7 @@
         el('td', null, el('div', { class: 'name' },
           el('b', null, document.createTextNode(r.name), r.watchlist ? el('span', { class: 'badge', text: 'watchlist' }) : null),
           el('span', { class: 'sub', text: (r.category || 'Other') + ' on ' + (r.chains && r.chains.length ? r.chains.slice(0, 2).join(', ') : 'an unnamed chain') }),
-          el('span', { class: 'factors', text: '×' + f.mult.toFixed(2) + ' category · ×' + f.growth.toFixed(2) + ' growth · ×' + f.age.toFixed(2) + ' age · ×' + f.width.toFixed(2) + ' chains' })
+          el('span', { class: 'factors', text: '×' + f.mult.toFixed(2) + ' category · ×' + f.growth.toFixed(2) + ' growth · ×' + f.age.toFixed(2) + ' age · ×' + f.width.toFixed(2) + ' chains · ×' + f.scale.toFixed(2) + ' scale' })
         )),
         el('td', { class: 'num', text: fmtUsd(r.tvl_usd) }),
         el('td', { class: 'num ' + growthClass, text: growth }),
@@ -397,9 +402,9 @@
       el('h2', { text: 'How implied value is computed' }),
       el('p', { class: 'sub', text: 'Every row is scored by one function of the snapshot figures. No protocol name is special-cased, and no row is hand-picked.' }),
       el('div', { class: 'formula' },
-        'implied = round( tvl_usd × category_multiple × (1 + ' + m.growth_weight + ' × sign(change_7d) × log1p(|change_7d|) / log1p(' + m.growth_ref_pct + ')) × (' + m.age_floor + ' + ' + m.age_range + ' × sqrt(min(age_days, ' + m.age_cap_days + ') / ' + m.age_cap_days + ')) × min(' + m.width_max + ', 1 + ' + m.width_weight + ' × ln(chains)) )'
+        'implied = round( tvl_usd × category_multiple × (1 + ' + m.growth_weight + ' × sign(change_7d) × log1p(|change_7d|) / log1p(' + m.growth_ref_pct + ')) × (' + m.age_floor + ' + ' + m.age_range + ' × sqrt(min(age_days, ' + m.age_cap_days + ') / ' + m.age_cap_days + ')) × min(' + m.width_max + ', 1 + ' + m.width_weight + ' × ln(chains)) × clamp((tvl_usd / median_tvl) ^ ' + m.scale_beta + ', ' + m.scale_min + ', ' + m.scale_max + ') )'
       ),
-      el('p', { class: 'sub', text: 'Category multiple: the median market-cap / TVL of the protocols in that category that already trade, shrunk toward the whole market median (' + fmtMult(DATA.global_multiple) + ') where a category has few traded tokens, clamped to [' + m.multiple_min + ', ' + m.multiple_max + ']. Ratios above 10 are dropped before the median, so a single thin listing cannot set a category\'s multiple. The multiples were computed when the board was built, from the 128 traded protocols in this snapshot, not written by hand. The snapshot carries only TVL, seven-day growth, listing date, chains and category, and the model uses exactly those figures. A category with no traded protocol takes the market median. Growth is scored on a log scale, so a +4448% week stays above a +120% week instead of being clamped together; a down week counts against the row. Age is the time since first listing, with diminishing returns over four years; a protocol with no listing date takes its category median age. Width is a small bonus for running on more chains.' }),
+      el('p', { class: 'sub', text: 'Category multiple: the median market-cap / TVL of the protocols in that category that already trade, shrunk toward the whole market median (' + fmtMult(DATA.global_multiple) + ') where a category has few traded tokens, clamped to [' + m.multiple_min + ', ' + m.multiple_max + ']. Ratios above 10 are dropped before the median, so a single thin listing cannot set a category\'s multiple. The multiples were computed when the board was built, from the 128 traded protocols in this snapshot, not written by hand. The snapshot carries only TVL, seven-day growth, listing date, chains and category, and the model uses exactly those figures. A category with no traded protocol takes the market median. Growth is scored on a log scale, so a +4448% week stays above a +120% week instead of being clamped together; a down week counts against the row. Age is the time since first listing, with diminishing returns over four years; a protocol with no listing date takes its category median age. Width is a small bonus for running on more chains. Scale is the traded market\'s own size effect: across the 128 traded protocols, the multiple falls as TVL rises (corr(log multiple, log TVL) = -0.417), so a protocol above the board median TVL is marked down and one below it marked up, gently, with the factor clamped to [' + m.scale_min + ', ' + m.scale_max + '].' }),
       el('h3', { text: 'Category multiples, from the traded market' }),
       el('div', { class: 'mult-grid' }, multRows),
       el('p', { class: 'sub', text: 'The early radar is every pre-token protocol below the watchlist floor, and the live-token protocols are set aside with their market caps shown.' })
@@ -437,6 +442,7 @@
         el('div', null, el('span', { text: 'Age factor' }), el('b', { class: 'num', text: '×' + f.age.toFixed(4) })),
         el('div', null, el('span', { text: 'Chains' }), el('b', { class: 'num', text: String((row.chains || []).length) })),
         el('div', null, el('span', { text: 'Width factor' }), el('b', { class: 'num', text: '×' + f.width.toFixed(4) })),
+        el('div', null, el('span', { text: 'Scale factor' }), el('b', { class: 'num', text: '×' + f.scale.toFixed(4) })),
         el('div', null, el('span', { text: 'Implied value' }), el('b', { class: 'num', text: fmtUsd(row.implied_value_usd) }))
       ),
       el('p', { class: 'sub', text: 'Model ' + DATA.model_version + ': the same function scores every protocol. The page recomputes this row as ' + fmtUsd(recomputed) + (recomputed === row.implied_value_usd ? ', the same number board.json carries.' : ', which differs from the board: the data would be stale.') + ' This is an estimate, not a price.' })
