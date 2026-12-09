@@ -2,6 +2,11 @@
 // renders the ranked board, a filterable table, a per-protocol detail view with the model's own
 // inputs and the protocol's farm plan. No network: every byte it shows is in data.js.
 //
+// Data flow: main.ts reads the sealed snapshot, buildContext() computes the category multiples
+// (median market-cap / TVL of the traded protocols, ratios above 10 dropped, thin categories
+// shrunk toward the market median), buildBoard() scores every row, and the results land in
+// board.json and data.js. This page only renders and recomputes; it writes no multiple by hand.
+//
 // The page recomputes every row's implied value from the snapshot figures with the radar-2 formula
 // and says so in the detail view, so the page's code and the board's data are visibly the same
 // arithmetic. The farm plan is derived the same way main.ts derives it: category, chains, TVL and
@@ -227,7 +232,7 @@
     var multText = top.map(function (c) { return c + ' ' + fmtMult(DATA.multiples[c]); }).join(' · ');
     return el('section', { class: 'model-strip' },
       el('div', { class: 'formula', text: 'implied = TVL × category multiple × growth × age × width' }),
-      el('p', { class: 'mults', text: 'Category multiples from the traded market (median market-cap / TVL, shrunk toward the market median ' + fmtMult(DATA.global_multiple) + '): ' + multText + '. Growth is log-scaled, age gives diminishing returns, and running on more chains adds a small bonus.' })
+      el('p', { class: 'mults', text: 'Category multiples from the traded market (median market-cap / TVL; ratios above 10 dropped, thin categories shrunk toward the market median ' + fmtMult(DATA.global_multiple) + '): ' + multText + '. Growth is log-scaled, age gives diminishing returns, and running on more chains adds a small bonus.' })
     );
   }
 
@@ -352,7 +357,7 @@
       el('div', { class: 'formula' },
         'implied = round( tvl_usd × category_multiple × (1 + ' + m.growth_weight + ' × sign(change_7d) × log1p(|change_7d|) / log1p(' + m.growth_ref_pct + ')) × (' + m.age_floor + ' + ' + m.age_range + ' × sqrt(min(age_days, ' + m.age_cap_days + ') / ' + m.age_cap_days + ')) × min(' + m.width_max + ', 1 + ' + m.width_weight + ' × ln(chains)) )'
       ),
-      el('p', { class: 'sub', text: 'Category multiple: the median market-cap / TVL of the protocols in that category that already trade, shrunk toward the whole market median (' + fmtMult(DATA.global_multiple) + ') where a category has few traded tokens, clamped to [' + m.multiple_min + ', ' + m.multiple_max + ']. A category with no traded protocol takes the market median. Growth is scored on a log scale, so a +4448% week stays above a +120% week instead of being clamped together; a down week counts against the row. Age is the time since first listing, with diminishing returns over four years; a protocol with no listing date takes its category median age. Width is a small bonus for running on more chains.' }),
+      el('p', { class: 'sub', text: 'Category multiple: the median market-cap / TVL of the protocols in that category that already trade, shrunk toward the whole market median (' + fmtMult(DATA.global_multiple) + ') where a category has few traded tokens, clamped to [' + m.multiple_min + ', ' + m.multiple_max + ']. Ratios above 10 are dropped before the median, so a single thin listing cannot set a category\'s multiple. The multiples were computed when the board was built, from the 128 traded protocols in this snapshot, not written by hand. The snapshot carries only TVL, seven-day growth, listing date, chains and category, and the model uses exactly those figures. A category with no traded protocol takes the market median. Growth is scored on a log scale, so a +4448% week stays above a +120% week instead of being clamped together; a down week counts against the row. Age is the time since first listing, with diminishing returns over four years; a protocol with no listing date takes its category median age. Width is a small bonus for running on more chains.' }),
       el('h3', { text: 'Category multiples, from the traded market' }),
       el('div', { class: 'mult-grid' }, multRows),
       el('p', { class: 'sub', text: 'The early radar is every pre-token protocol below the watchlist floor, and the live-token protocols are set aside with their market caps shown.' })
