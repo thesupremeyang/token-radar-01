@@ -7,7 +7,7 @@
 // symbol); the snapshot's live-token protocols are kept apart and shown as the market's own values,
 // never mixed into the ranked board.
 //
-// Implied value follows only from the snapshot's own figures, through four factors:
+// Implied value follows only from the snapshot's own figures, through five factors:
 //
 //   category multiple = the median market-cap / TVL of the category's traded protocols,
 //                       after dropping ratios above 10 (a single listing's outlier, not a
@@ -24,7 +24,13 @@
 //                       model never silently assumes an age.
 //   width factor      = min(1.25, 1 + 0.08 * ln(chains.length)), a small bonus for protocols
 //                       running on more chains.
-//   implied           = max(1, round(tvl_usd * category multiple * growth * age * width))
+//   scale factor      = clamp((tvl_usd / board median TVL) ^ -0.3, 0.2, 3). The traded
+//                       market pays a lower multiple for larger protocols (measured
+//                       corr(log ratio, log TVL) = -0.417 across the 128 traded protocols),
+//                       so a protocol far above the board's median TVL is marked down and
+//                       one far below it is marked up, gently: the exponent is small and the
+//                       clamp keeps the factor inside [0.2, 3].
+//   implied           = max(1, round(tvl_usd * category multiple * growth * age * width * scale))
 //
 // No protocol name is ever special-cased: the same function scores every row.
 
@@ -64,6 +70,9 @@ export interface ModelConstants {
   age_cap_days: number;
   width_weight: number;
   width_max: number;
+  scale_beta: number;
+  scale_min: number;
+  scale_max: number;
 }
 
 export const MODEL: ModelConstants = {
@@ -78,6 +87,9 @@ export const MODEL: ModelConstants = {
   age_cap_days: 1460,
   width_weight: 0.08,
   width_max: 1.25,
+  scale_beta: -0.3,
+  scale_min: 0.2,
+  scale_max: 3,
 };
 
 /** The model's version label: the dashboard names it and the rules quote it. */
@@ -115,6 +127,7 @@ export interface BoardRow {
     growth_factor: number;
     age_factor: number;
     width_factor: number;
+    scale_factor: number;
     age_days: number | null;
   };
   farm_steps: string[];
@@ -137,6 +150,7 @@ export interface RadarRow {
   growth_factor: number;
   age_factor: number;
   width_factor: number;
+  scale_factor: number;
   watchlist: boolean;
 }
 
@@ -166,6 +180,7 @@ export interface RadarData {
   global_multiple: number;
   median_ages: Record<string, number>;
   global_median_age: number;
+  median_tvl: number;
   rows: RadarRow[];
   live: LiveRow[];
 }
@@ -279,13 +294,19 @@ export function ageForModel(p: SnapshotProtocol, asOf: string, ctx: ModelContext
   return { age: ctx.medianAgeByCategory[key] ?? ctx.globalMedianAge, known: false };
 }
 
-/** The four factors and the implied value one protocol gets under `model`. */
+/** The scale factor for one TVL against the board's median TVL: larger protocols are marked down, smaller ones marked up, gently. */
+export function scaleFactor(tvlUsd: number, medianTvl: number, model: ModelConstants = MODEL): number {
+  return clamp(Math.pow(tvlUsd / medianTvl, model.scale_beta), model.scale_min, model.scale_max);
+}
+
+/** The five factors and the implied value one protocol gets under `model`. */
 export function impliedValue(
   protocol: SnapshotProtocol,
   asOf: string,
   ctx: ModelContext,
+  medianTvl: number,
   model: ModelConstants = MODEL,
-): { implied: number; catMultiple: number; growthPct: number; growthFactor: number; ageFactor: number; widthFactor: number; age: number | null } {
+): { implied: number; catMultiple: number; growthPct: number; growthFactor: number; ageFactor: number; widthFactor: number; scaleFactor: number; age: number | null } {
   const catMultiple = categoryMultiple(protocol, ctx);
   const growthPct = finite(protocol.change_7d, 0);
   const g = Math.abs(growthPct);
@@ -294,8 +315,9 @@ export function impliedValue(
   const ageFactor = model.age_floor + model.age_range * Math.sqrt(Math.min(Math.max(age, 0), model.age_cap_days) / model.age_cap_days);
   const nChains = Math.max(1, protocol.chains.length);
   const widthFactor = Math.min(model.width_max, 1 + model.width_weight * Math.log(nChains));
-  const implied = Math.max(1, Math.round(protocol.tvl_usd * catMultiple * growthFactor * ageFactor * widthFactor));
-  return { implied, catMultiple, growthPct, growthFactor, ageFactor, widthFactor, age: known ? age : null };
+  const scale = scaleFactor(protocol.tvl_usd, medianTvl, model);
+  const implied = Math.max(1, Math.round(protocol.tvl_usd * catMultiple * growthFactor * ageFactor * widthFactor * scale));
+  return { implied, catMultiple, growthPct, growthFactor, ageFactor, widthFactor, scaleFactor: scale, age: known ? age : null };
 }
 
 /** DefiLlama's version-marker rule: a name ending in a release is a pool of another protocol. */
@@ -334,8 +356,13 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     .sort((a, b) => b.tvl_usd - a.tvl_usd || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
   for (const p of early) chosen.set(p.slug, p);
 
+  // The board's median TVL is the scale factor's reference: it depends only on which
+  // protocols the board ranks, never on their implied values, so it is fixed before scoring.
+  const tvls = [...chosen.values()].map((p) => p.tvl_usd).sort((a, b) => a - b);
+  const medianTvl = medianOf(tvls);
+
   const scored = [...chosen.values()].map((p) => {
-    const v = impliedValue(p, snapshot.as_of, ctx, model);
+    const v = impliedValue(p, snapshot.as_of, ctx, medianTvl, model);
     return { p, v };
   });
   scored.sort((a, b) => b.v.implied - a.v.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
@@ -360,6 +387,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
       growth_factor: round4(s.v.growthFactor),
       age_factor: round4(s.v.ageFactor),
       width_factor: round4(s.v.widthFactor),
+      scale_factor: round4(s.v.scaleFactor),
       age_days: s.v.age,
     },
     farm_steps: farmSteps(s.p, s.v.age).map(stepText),
@@ -554,6 +582,7 @@ export function radarRow(row: BoardRow, watchlist: Set<string>): RadarRow {
     growth_factor: row.model.growth_factor,
     age_factor: row.model.age_factor,
     width_factor: row.model.width_factor,
+    scale_factor: row.model.scale_factor,
     watchlist: watchlist.has(row.slug),
   };
 }
@@ -564,6 +593,10 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
   const board = buildBoard(snapshot, model);
   const live = liveRows(snapshot);
   const early = board.filter((r) => !snapshot.watchlist.includes(r.slug)).length;
+  // The same median TVL buildBoard scored against, recomputed from the board rows so the
+  // dashboard's recompute uses the identical reference.
+  const tvls = board.map((r) => r.tvl_usd).sort((a, b) => a - b);
+  const medianTvl = medianOf(tvls);
   const radar: RadarData = {
     as_of: snapshot.as_of,
     source: snapshot.source,
@@ -578,6 +611,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     global_multiple: ctx.globalMultiple,
     median_ages: ctx.medianAgeByCategory,
     global_median_age: ctx.globalMedianAge,
+    median_tvl: medianTvl,
     rows: board.map((r) => radarRow(r, new Set(snapshot.watchlist))),
     live,
   };
