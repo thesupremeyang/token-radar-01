@@ -133,6 +133,46 @@
     if (c.indexOf('launchpad') >= 0) return 'Stake $' + capital + ' through ' + name + ' on ' + chain + ' to qualify for its launches.';
     return 'Deposit $' + capital + ' of USDC into ' + name + ' on ' + chain + ' and keep the position open.';
   }
+  function weeklyActionFor(p) {
+    var c = (p.category || '').toLowerCase();
+    if (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0 || c.indexOf('collateral') >= 0) return 'Check the borrow rate and your collateral ratio once a week.';
+    if (c.indexOf('dex') >= 0 || c.indexOf('yield') >= 0 || c.indexOf('leveraged farm') >= 0) return 'Make one small swap or add a little liquidity once a week.';
+    if (c.indexOf('bridge') >= 0) return 'Bridge a small amount once a week so the route stays active.';
+    if (c.indexOf('staking') >= 0 || c.indexOf('restak') >= 0) return 'Check your staking rewards once a week and restake them if the protocol allows it.';
+    if (c.indexOf('perpetual') >= 0 || c.indexOf('derivative') >= 0) return 'Review your margin and open interest once a week.';
+    if (c.indexOf('prediction') >= 0) return 'Place one small market position each week.';
+    if (c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0) return "Review the vault's positions once a week and rebalance only if the vault's own page flags a change.";
+    if (c.indexOf('stable') >= 0) return "Check the stable asset's peg and your balance once a week.";
+    if (c.indexOf('rwa') >= 0) return "Check the yield asset's price and distributions once a week.";
+    if (c.indexOf('insurance') >= 0) return "Check your cover's expiry and terms once a week.";
+    if (c.indexOf('basis') >= 0) return "Check the basis vault's funding rate once a week.";
+    if (c.indexOf('cede') >= 0) return "Check your deposit and the platform's rates once a week.";
+    if (c.indexOf('payment') >= 0) return 'Make one small payment through the protocol each week.';
+    if (c.indexOf('governance') >= 0) return 'Vote on one proposal each week if one is open.';
+    if (c.indexOf('option') >= 0) return 'Review your option positions once a week.';
+    if (c.indexOf('launchpad') >= 0) return 'Check for new launches once a week.';
+    return 'Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.';
+  }
+  function holdReasonFor(p) {
+    var c = (p.category || '').toLowerCase();
+    if (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0 || c.indexOf('collateral') >= 0) return 'the loan stays open across several snapshots';
+    if (c.indexOf('dex') >= 0 || c.indexOf('yield') >= 0 || c.indexOf('leveraged farm') >= 0) return 'the liquidity stays through several snapshots';
+    if (c.indexOf('bridge') >= 0) return 'the bridged funds are counted in several snapshots';
+    if (c.indexOf('staking') >= 0 || c.indexOf('restak') >= 0) return 'the stake accrues across several snapshots';
+    if (c.indexOf('perpetual') >= 0 || c.indexOf('derivative') >= 0) return 'the margin account is counted in several snapshots';
+    if (c.indexOf('prediction') >= 0) return 'the market position spans several snapshots';
+    if (c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0) return 'the vault is counted across several snapshots';
+    if (c.indexOf('stable') >= 0) return 'the stable balance is counted in several snapshots';
+    if (c.indexOf('rwa') >= 0) return 'the yield asset is held across several snapshots';
+    if (c.indexOf('insurance') >= 0) return 'the cover stays active across several snapshots';
+    if (c.indexOf('basis') >= 0) return 'the basis position is counted in several snapshots';
+    if (c.indexOf('cede') >= 0) return 'the deposit is counted in several snapshots';
+    if (c.indexOf('payment') >= 0) return 'the payment history spans several snapshots';
+    if (c.indexOf('governance') >= 0) return 'the locked governance stake is counted in several snapshots';
+    if (c.indexOf('option') >= 0) return 'the option position is counted in several snapshots';
+    if (c.indexOf('launchpad') >= 0) return 'the staked qualification spans several snapshots';
+    return 'the activity is counted in more than one snapshot';
+  }
   function stepText(step) {
     var s = step.text + ' Cost: ' + step.cost + '. Time: ' + step.time + '.';
     if (s.length > 600) s = s.slice(0, 596) + '...';
@@ -144,11 +184,13 @@
     var gas = gasFor(chain);
     var capital = capitalFor(p);
     var hold = holdDaysFor(p.age_days);
+    var weekly = weeklyActionFor(p);
+    var reason = holdReasonFor(p);
     return [
       { text: 'Use one fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.', cost: gas.tx + ' for the first transaction', time: '5 minutes' },
       { text: actionFor(p, capital, chain), cost: '$' + capital + ' of capital and about ' + gas.tx, time: '15 minutes to set up' },
-      { text: 'Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.', cost: gas.weekly, time: '10 minutes a week' },
-      { text: 'Hold the position for at least ' + hold + ' days so the activity is counted in more than one snapshot.', cost: 'the $' + capital + ' stays in the position', time: hold + ' days' },
+      { text: weekly, cost: gas.weekly, time: '10 minutes a week' },
+      { text: 'Hold the position for at least ' + hold + ' days so ' + reason + '.', cost: 'the $' + capital + ' stays in the position', time: hold + ' days' },
       { text: "Before you withdraw, open the protocol's own points or rewards page and claim only from the link it publishes; never pay anyone to claim for you.", cost: 'no fee to check, and never pay to claim', time: '10 minutes' },
       { text: 'Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.', cost: 'nothing but the log', time: '5 minutes' }
     ].map(stepText);
