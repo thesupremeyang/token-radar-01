@@ -428,6 +428,50 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
   return `Deposit $${capital} of USDC into ${name} on ${chain} and keep the position open.`;
 }
 
+/** The weekly action a farmer repeats, in the category's own words. */
+function weeklyActionFor(p: SnapshotProtocol): string {
+  const c = (p.category ?? '').toLowerCase();
+  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Check the borrow rate and your collateral ratio once a week.`;
+  if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm')) return `Make one small swap or add a little liquidity once a week.`;
+  if (c.includes('bridge')) return `Bridge a small amount once a week so the route stays active.`;
+  if (c.includes('staking') || c.includes('restak')) return `Check your staking rewards once a week and restake them if the protocol allows it.`;
+  if (c.includes('perpetual') || c.includes('derivative')) return `Review your margin and open interest once a week.`;
+  if (c.includes('prediction')) return `Place one small market position each week.`;
+  if (c.includes('curator') || c.includes('allocator')) return `Review the vault's positions once a week and rebalance only if the vault's own page flags a change.`;
+  if (c.includes('stable')) return `Check the stable asset's peg and your balance once a week.`;
+  if (c.includes('rwa')) return `Check the yield asset's price and distributions once a week.`;
+  if (c.includes('insurance')) return `Check your cover's expiry and terms once a week.`;
+  if (c.includes('basis')) return `Check the basis vault's funding rate once a week.`;
+  if (c.includes('cede')) return `Check your deposit and the platform's rates once a week.`;
+  if (c.includes('payment')) return `Make one small payment through the protocol each week.`;
+  if (c.includes('governance')) return `Vote on one proposal each week if one is open.`;
+  if (c.includes('option')) return `Review your option positions once a week.`;
+  if (c.includes('launchpad')) return `Check for new launches once a week.`;
+  return `Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.`;
+}
+
+/** Why the hold lasts: the reason the position must span several snapshots, in the category's words. */
+function holdReasonFor(p: SnapshotProtocol): string {
+  const c = (p.category ?? '').toLowerCase();
+  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `the loan stays open across several snapshots`;
+  if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm')) return `the liquidity stays through several snapshots`;
+  if (c.includes('bridge')) return `the bridged funds are counted in several snapshots`;
+  if (c.includes('staking') || c.includes('restak')) return `the stake accrues across several snapshots`;
+  if (c.includes('perpetual') || c.includes('derivative')) return `the margin account is counted in several snapshots`;
+  if (c.includes('prediction')) return `the market position spans several snapshots`;
+  if (c.includes('curator') || c.includes('allocator')) return `the vault is counted across several snapshots`;
+  if (c.includes('stable')) return `the stable balance is counted in several snapshots`;
+  if (c.includes('rwa')) return `the yield asset is held across several snapshots`;
+  if (c.includes('insurance')) return `the cover stays active across several snapshots`;
+  if (c.includes('basis')) return `the basis position is counted in several snapshots`;
+  if (c.includes('cede')) return `the deposit is counted in several snapshots`;
+  if (c.includes('payment')) return `the payment history spans several snapshots`;
+  if (c.includes('governance')) return `the locked governance stake is counted in several snapshots`;
+  if (c.includes('option')) return `the option position is counted in several snapshots`;
+  if (c.includes('launchpad')) return `the staked qualification spans several snapshots`;
+  return `the activity is counted in more than one snapshot`;
+}
+
 /**
  * A protocol's farm plan: six steps, each an action with a cost and a time. The plan is derived from
  * the protocol's own record (category, chains, TVL, age), never from a hand-written list of names.
@@ -439,6 +483,8 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   const capital = capitalFor(p);
   const hold = holdDaysFor(age);
   const action = actionFor(p, capital, chain);
+  const weekly = weeklyActionFor(p);
+  const reason = holdReasonFor(p);
   return [
     {
       text: `Use one fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.`,
@@ -451,12 +497,12 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
       time: '15 minutes to set up',
     },
     {
-      text: `Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.`,
+      text: weekly,
       cost: gas.weekly,
       time: '10 minutes a week',
     },
     {
-      text: `Hold the position for at least ${hold} days so the activity is counted in more than one snapshot.`,
+      text: `Hold the position for at least ${hold} days so ${reason}.`,
       cost: `the $${capital} stays in the position`,
       time: `${hold} days`,
     },
