@@ -24,12 +24,12 @@
 //                       model never silently assumes an age.
 //   width factor      = min(1.25, 1 + 0.08 * ln(chains.length)), a small bonus for protocols
 //                       running on more chains.
-//   scale factor      = clamp((tvl_usd / board median TVL) ^ -0.3, 0.2, 3). The traded
+//   scale factor      = clamp((tvl_usd / board median TVL) ^ -0.478, 0.2, 3). The traded
 //                       market pays a lower multiple for larger protocols (measured
-//                       corr(log ratio, log TVL) = -0.417 across the 128 traded protocols),
-//                       so a protocol far above the board's median TVL is marked down and
-//                       one far below it is marked up, gently: the exponent is small and the
-//                       clamp keeps the factor inside [0.2, 3].
+//                       corr(log ratio, log TVL) = -0.41, OLS slope -0.478 across the 128
+//                       traded protocols), so a protocol far above the board's median TVL
+//                       is marked down and one far below it is marked up: the exponent is
+//                       the full measured slope and the clamp keeps the factor inside [0.2, 3].
 //   implied           = max(1, round(tvl_usd * category multiple * growth * age * width * scale))
 //
 // No protocol name is ever special-cased: the same function scores every row.
@@ -87,7 +87,7 @@ export const MODEL: ModelConstants = {
   age_cap_days: 1460,
   width_weight: 0.08,
   width_max: 1.25,
-  scale_beta: -0.3,
+  scale_beta: -0.478,
   scale_min: 0.2,
   scale_max: 3,
 };
