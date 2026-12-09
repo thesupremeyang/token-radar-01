@@ -24,12 +24,12 @@
 //                       model never silently assumes an age.
 //   width factor      = min(1.25, 1 + 0.08 * ln(chains.length)), a small bonus for protocols
 //                       running on more chains.
-//   scale factor      = clamp((tvl_usd / board median TVL) ^ -0.478, 0.2, 3). The traded
+//   scale factor      = clamp((tvl_usd / board median TVL) ^ -0.3, 0.2, 3). The traded
 //                       market pays a lower multiple for larger protocols (measured
-//                       corr(log ratio, log TVL) = -0.41, OLS slope -0.478 across the 128
+//                       corr(log ratio, log TVL) = -0.417 across the 128
 //                       traded protocols), so a protocol far above the board's median TVL
-//                       is marked down and one far below it is marked up: the exponent is
-//                       the full measured slope and the clamp keeps the factor inside [0.2, 3].
+//                       is gently marked down and one far below it is marked up: the exponent is
+//                       a conservative half of the measured slope and the clamp keeps the factor inside [0.2, 3].
 //   implied           = max(1, round(tvl_usd * category multiple * growth * age * width * scale))
 //
 // No protocol name is ever special-cased: the same function scores every row.
@@ -87,7 +87,7 @@ export const MODEL: ModelConstants = {
   age_cap_days: 1460,
   width_weight: 0.08,
   width_max: 1.25,
-  scale_beta: -0.478,
+  scale_beta: -0.3,
   scale_min: 0.2,
   scale_max: 3,
 };
@@ -417,6 +417,20 @@ function gasFor(chain: string): { tx: string; weekly: string } {
   return { tx: '$1–5 of gas', weekly: 'about $2 of gas a week' };
 }
 
+/** The wallet a farmer opens on a chain: the common one for EVM chains and Solana, none named elsewhere. */
+function walletFor(chain: string): string {
+  const c = chain.toLowerCase();
+  if (c === 'solana') return 'Phantom';
+  if (['ethereum', 'arbitrum', 'base', 'binance', 'optimism', 'polygon', 'avalanche', 'fantom', 'gnosis', 'linea', 'scroll', 'blast', 'mode', 'zksync', 'mantle', 'celo', 'moonbeam', 'aurora', 'cronos', 'kava', 'boba', 'metis'].includes(c)) return 'MetaMask';
+  return '';
+}
+
+/** The chain's display name: BNB Chain for Binance, otherwise the slug with a capital first letter. */
+function chainDisplay(chain: string): string {
+  if (chain.toLowerCase() === 'binance') return 'BNB Chain';
+  return chain.charAt(0).toUpperCase() + chain.slice(1);
+}
+
 /** How much capital one farm position needs, from the protocol's own TVL. */
 function capitalFor(p: SnapshotProtocol): number {
   if (p.tvl_usd >= 5_000_000_000) return 250;
@@ -500,6 +514,28 @@ function holdReasonFor(p: SnapshotProtocol): string {
   return `the activity is counted in more than one snapshot`;
 }
 
+/** What the farm log records: the category's own moving parts, so the log is useful for this protocol. */
+function logFor(p: SnapshotProtocol): string {
+  const c = (p.category ?? '').toLowerCase();
+  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return 'the collateral ratio and every borrow or repayment';
+  if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm')) return 'the pool and every swap or liquidity change';
+  if (c.includes('bridge')) return 'the route and every bridge transfer';
+  if (c.includes('staking') || c.includes('restak')) return 'the stake and every reward claim';
+  if (c.includes('perpetual') || c.includes('derivative')) return 'the margin and every trade';
+  if (c.includes('prediction')) return 'the market and every position';
+  if (c.includes('curator') || c.includes('allocator')) return 'the vault and every deposit or withdrawal';
+  if (c.includes('stable')) return 'the peg and every mint or deposit';
+  if (c.includes('rwa')) return 'the yield asset and every distribution';
+  if (c.includes('insurance')) return 'the cover and every premium payment';
+  if (c.includes('basis')) return 'the funding rate and every vault action';
+  if (c.includes('cede')) return 'the deposit and every rate change';
+  if (c.includes('payment')) return 'the payment and every receipt';
+  if (c.includes('governance')) return 'the locked stake and every vote';
+  if (c.includes('option')) return 'the option position and every trade';
+  if (c.includes('launchpad')) return 'the staked qualification and every launch';
+  return 'every transaction';
+}
+
 /**
  * A protocol's farm plan: six steps, each an action with a cost and a time. The plan is derived from
  * the protocol's own record (category, chains, TVL, age), never from a hand-written list of names.
@@ -513,9 +549,17 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   const action = actionFor(p, capital, chain);
   const weekly = weeklyActionFor(p);
   const reason = holdReasonFor(p);
+  const log = logFor(p);
+  const wallet = chain === 'its main chain' ? '' : walletFor(chain);
+  const chainName = chain === 'its main chain' ? '' : chainDisplay(chain);
+  const walletText = wallet
+    ? `Use one fresh ${wallet} wallet on ${chainName} that holds only the funds you plan to farm, and keep its seed phrase offline.`
+    : chainName
+      ? `Use one fresh wallet on ${chainName} that holds only the funds you plan to farm, and keep its seed phrase offline.`
+      : `Use one fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.`;
   return [
     {
-      text: `Use one fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.`,
+      text: walletText,
       cost: `${gas.tx} for the first transaction`,
       time: '5 minutes',
     },
@@ -535,12 +579,12 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
       time: `${hold} days`,
     },
     {
-      text: `Before you withdraw, open the protocol's own points or rewards page and claim only from the link it publishes; never pay anyone to claim for you.`,
+      text: `Before you withdraw, open ${p.name}'s own points or rewards page and claim only from the link it publishes; never pay anyone to claim for you.`,
       cost: 'no fee to check, and never pay to claim',
       time: '10 minutes',
     },
     {
-      text: `Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.`,
+      text: `Write the wallet, the dates and ${log} in a farm log for ${p.name} so you can repeat the position or unwind it.`,
       cost: 'nothing but the log',
       time: '5 minutes',
     },
