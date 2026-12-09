@@ -105,6 +105,16 @@
     if (c === 'solana') return { tx: 'under $0.10 of gas', weekly: 'under $1 of gas a week' };
     return { tx: '$1–5 of gas', weekly: 'about $2 of gas a week' };
   }
+  function walletFor(chain) {
+    var c = (chain || '').toLowerCase();
+    if (c === 'solana') return 'Phantom';
+    if (['ethereum', 'arbitrum', 'base', 'binance', 'optimism', 'polygon', 'avalanche', 'fantom', 'gnosis', 'linea', 'scroll', 'blast', 'mode', 'zksync', 'mantle', 'celo', 'moonbeam', 'aurora', 'cronos', 'kava', 'boba', 'metis'].indexOf(c) >= 0) return 'MetaMask';
+    return '';
+  }
+  function chainDisplay(chain) {
+    if ((chain || '').toLowerCase() === 'binance') return 'BNB Chain';
+    return chain.charAt(0).toUpperCase() + chain.slice(1);
+  }
   function capitalFor(p) {
     if (p.tvl_usd >= 5e9) return 250;
     if (p.tvl_usd >= 1e9) return 150;
@@ -178,6 +188,26 @@
     if (c.indexOf('launchpad') >= 0) return 'the staked qualification spans several snapshots';
     return 'the activity is counted in more than one snapshot';
   }
+  function logFor(p) {
+    var c = (p.category || '').toLowerCase();
+    if (c.indexOf('lend') >= 0 || c.indexOf('cdp') >= 0 || c.indexOf('collateral') >= 0) return 'the collateral ratio and every borrow or repayment';
+    if (c.indexOf('dex') >= 0 || c.indexOf('yield') >= 0 || c.indexOf('leveraged farm') >= 0) return 'the pool and every swap or liquidity change';
+    if (c.indexOf('bridge') >= 0) return 'the route and every bridge transfer';
+    if (c.indexOf('staking') >= 0 || c.indexOf('restak') >= 0) return 'the stake and every reward claim';
+    if (c.indexOf('perpetual') >= 0 || c.indexOf('derivative') >= 0) return 'the margin and every trade';
+    if (c.indexOf('prediction') >= 0) return 'the market and every position';
+    if (c.indexOf('curator') >= 0 || c.indexOf('allocator') >= 0) return 'the vault and every deposit or withdrawal';
+    if (c.indexOf('stable') >= 0) return 'the peg and every mint or deposit';
+    if (c.indexOf('rwa') >= 0) return 'the yield asset and every distribution';
+    if (c.indexOf('insurance') >= 0) return 'the cover and every premium payment';
+    if (c.indexOf('basis') >= 0) return 'the funding rate and every vault action';
+    if (c.indexOf('cede') >= 0) return 'the deposit and every rate change';
+    if (c.indexOf('payment') >= 0) return 'the payment and every receipt';
+    if (c.indexOf('governance') >= 0) return 'the locked stake and every vote';
+    if (c.indexOf('option') >= 0) return 'the option position and every trade';
+    if (c.indexOf('launchpad') >= 0) return 'the staked qualification and every launch';
+    return 'every transaction';
+  }
   function stepText(step) {
     var s = step.text + ' Cost: ' + step.cost + '. Time: ' + step.time + '.';
     if (s.length > 600) s = s.slice(0, 596) + '...';
@@ -191,13 +221,21 @@
     var hold = holdDaysFor(p.age_days);
     var weekly = weeklyActionFor(p);
     var reason = holdReasonFor(p);
+    var log = logFor(p);
+    var wallet = chain === 'its main chain' ? '' : walletFor(chain);
+    var chainName = chain === 'its main chain' ? '' : chainDisplay(chain);
+    var walletText = wallet
+      ? 'Use one fresh ' + wallet + ' wallet on ' + chainName + ' that holds only the funds you plan to farm, and keep its seed phrase offline.'
+      : chainName
+        ? 'Use one fresh wallet on ' + chainName + ' that holds only the funds you plan to farm, and keep its seed phrase offline.'
+        : 'Use one fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.';
     return [
-      { text: 'Use one fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.', cost: gas.tx + ' for the first transaction', time: '5 minutes' },
+      { text: walletText, cost: gas.tx + ' for the first transaction', time: '5 minutes' },
       { text: actionFor(p, capital, chain), cost: '$' + capital + ' of capital and about ' + gas.tx, time: '15 minutes to set up' },
       { text: weekly, cost: gas.weekly, time: '10 minutes a week' },
       { text: 'Hold the position for at least ' + hold + ' days so ' + reason + '.', cost: 'the $' + capital + ' stays in the position', time: hold + ' days' },
-      { text: "Before you withdraw, open the protocol's own points or rewards page and claim only from the link it publishes; never pay anyone to claim for you.", cost: 'no fee to check, and never pay to claim', time: '10 minutes' },
-      { text: 'Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.', cost: 'nothing but the log', time: '5 minutes' }
+      { text: 'Before you withdraw, open ' + p.name + "'s own points or rewards page and claim only from the link it publishes; never pay anyone to claim for you.", cost: 'no fee to check, and never pay to claim', time: '10 minutes' },
+      { text: 'Write the wallet, the dates and ' + log + ' in a farm log for ' + p.name + ' so you can repeat the position or unwind it.', cost: 'nothing but the log', time: '5 minutes' }
     ].map(stepText);
   }
 
@@ -280,6 +318,21 @@
     return el('section', { class: 'model-strip' },
       el('div', { class: 'formula', text: 'implied = TVL × category multiple × growth × age × width × scale' }),
       el('p', { class: 'mults', text: 'Category multiples from the traded market (median market-cap / TVL; ratios above 10 dropped, thin categories shrunk toward the market median ' + fmtMult(DATA.global_multiple) + '): ' + multText + '. Growth is log-scaled, age gives diminishing returns, running on more chains adds a small bonus, and larger protocols are marked down against the board median TVL while smaller ones are marked up.' })
+    );
+  }
+
+  function earlySpotlight() {
+    var early = DATA.rows.filter(function (r) { return !r.watchlist; }).slice(0, 5);
+    if (early.length === 0) return null;
+    return el('section', { class: 'early-strip', 'aria-label': 'Early discoveries' },
+      el('span', { class: 'early-label', text: 'Early discoveries' }),
+      early.map(function (r) {
+        return el('button', { type: 'button', class: 'early-item', onclick: function () { openDetail(r.slug); } },
+          el('span', { class: 'num', text: '#' + r.rank }),
+          document.createTextNode(' ' + r.name + ' '),
+          el('span', { class: 'num', text: fmtUsd(r.implied_value_usd) })
+        );
+      })
     );
   }
 
@@ -404,7 +457,7 @@
       el('div', { class: 'formula' },
         'implied = round( tvl_usd × category_multiple × (1 + ' + m.growth_weight + ' × sign(change_7d) × log1p(|change_7d|) / log1p(' + m.growth_ref_pct + ')) × (' + m.age_floor + ' + ' + m.age_range + ' × sqrt(min(age_days, ' + m.age_cap_days + ') / ' + m.age_cap_days + ')) × min(' + m.width_max + ', 1 + ' + m.width_weight + ' × ln(chains)) × clamp((tvl_usd / median_tvl) ^ ' + m.scale_beta + ', ' + m.scale_min + ', ' + m.scale_max + ') )'
       ),
-      el('p', { class: 'sub', text: 'Category multiple: the median market-cap / TVL of the protocols in that category that already trade, shrunk toward the whole market median (' + fmtMult(DATA.global_multiple) + ') where a category has few traded tokens, clamped to [' + m.multiple_min + ', ' + m.multiple_max + ']. Ratios above 10 are dropped before the median, so a single thin listing cannot set a category\'s multiple. The multiples were computed when the board was built, from the 128 traded protocols in this snapshot, not written by hand. The snapshot carries only TVL, seven-day growth, listing date, chains and category, and the model uses exactly those figures. A category with no traded protocol takes the market median. Growth is scored on a log scale, so a +4448% week stays above a +120% week instead of being clamped together; a down week counts against the row. Age is the time since first listing, with diminishing returns over four years; a protocol with no listing date takes its category median age. Width is a small bonus for running on more chains. Scale is the traded market\'s own size effect: across the 128 traded protocols, the multiple falls as TVL rises (corr(log multiple, log TVL) = -0.41, OLS slope -0.478), so a protocol above the board median TVL is marked down and one below it marked up, with the factor clamped to [' + m.scale_min + ', ' + m.scale_max + '].' }),
+      el('p', { class: 'sub', text: 'Category multiple: the median market-cap / TVL of the protocols in that category that already trade, shrunk toward the whole market median (' + fmtMult(DATA.global_multiple) + ') where a category has few traded tokens, clamped to [' + m.multiple_min + ', ' + m.multiple_max + ']. Ratios above 10 are dropped before the median, so a single thin listing cannot set a category\'s multiple. The multiples were computed when the board was built, from the 128 traded protocols in this snapshot, not written by hand. The snapshot carries only TVL, seven-day growth, listing date, chains and category, and the model uses exactly those figures. A category with no traded protocol takes the market median. Growth is scored on a log scale, so a +4448% week stays above a +120% week instead of being clamped together; a down week counts against the row. Age is the time since first listing, with diminishing returns over four years; a protocol with no listing date takes its category median age. Width is a small bonus for running on more chains. Scale is the traded market\'s own size effect: across the 128 traded protocols, the multiple falls as TVL rises (corr(log multiple, log TVL) = -0.417), so a protocol above the board median TVL is gently marked down and one below it marked up, with the factor clamped to [' + m.scale_min + ', ' + m.scale_max + '].' }),
       el('h3', { text: 'Category multiples, from the traded market' }),
       el('div', { class: 'mult-grid' }, multRows),
       el('p', { class: 'sub', text: 'The early radar is every pre-token protocol below the watchlist floor, and the live-token protocols are set aside with their market caps shown.' })
@@ -469,6 +522,7 @@
     shell.appendChild(header());
     shell.appendChild(lede());
     shell.appendChild(modelStrip());
+    if (state.tab === 'pre-token') shell.appendChild(earlySpotlight());
     shell.appendChild(controls());
     shell.appendChild(state.tab === 'pre-token' ? boardTable() : liveTable());
     if (state.tab === 'pre-token') shell.appendChild(modelPanel());
