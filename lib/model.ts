@@ -10,9 +10,10 @@
 // Implied value follows only from the snapshot's own figures, through four factors:
 //
 //   category multiple = the median market-cap / TVL of the category's traded protocols,
-//                       shrunk toward the whole market's median where the category has few
-//                       traded tokens, clamped to [0.05, 3.0]; a category with no traded
-//                       protocol takes the market median.
+//                       after dropping ratios above 10 (a single listing's outlier, not a
+//                       market), shrunk toward the whole market's median where the category
+//                       has few traded tokens, clamped to [0.05, 3.0]; a category with no
+//                       traded protocol takes the market median.
 //   growth factor     = 1 + 0.5 * sign(g) * log1p(|g|) / log1p(120), g = change_7d in percent
 //                       (null change counts as 0). The log scale keeps a +4448% week above a
 //                       +120% week instead of clamping them together, and treats a -70% week as
@@ -53,6 +54,7 @@ export interface Snapshot {
 /** The model's constants, as the dashboard states them. */
 export interface ModelConstants {
   shrink_weight: number;
+  winsorize_max_ratio: number;
   multiple_min: number;
   multiple_max: number;
   growth_weight: number;
@@ -65,7 +67,8 @@ export interface ModelConstants {
 }
 
 export const MODEL: ModelConstants = {
-  shrink_weight: 3,
+  shrink_weight: 8,
+  winsorize_max_ratio: 10,
   multiple_min: 0.05,
   multiple_max: 3.0,
   growth_weight: 0.5,
@@ -223,7 +226,10 @@ export function buildContext(snapshot: Snapshot, model: ModelConstants = MODEL):
   for (const p of snapshot.protocols) {
     if (p.mcap_usd !== null && p.tvl_usd > 0) {
       const r = p.mcap_usd / p.tvl_usd;
-      if (Number.isFinite(r) && r > 0) {
+      // Winsorize: a ratio above the cap is one listing's outlier (a thin market, a
+      // mis-tagged token), not the category's market. Drop it before the median, or a
+      // single-protocol category takes the outlier as its whole multiple.
+      if (Number.isFinite(r) && r > 0 && r <= model.winsorize_max_ratio) {
         allRatios.push(r);
         const key = p.category ?? 'Uncategorized';
         const list = ratiosByCategory.get(key) ?? [];
